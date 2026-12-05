@@ -1,0 +1,170 @@
+name: TestFlight
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: testflight-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: Archive and upload
+    runs-on: macos-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          echo "Installed Xcode apps:"
+          ls -d /Applications/Xcode*.app || true
+          if [[ -d /Applications/Xcode.app ]]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          else
+            XCODE_APP=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+            sudo xcode-select -s "${XCODE_APP}/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          installed=0
+          for attempt in 1 2 3; do
+            if HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen; then
+              installed=1
+              break
+            fi
+            echo "brew install xcodegen failed (attempt ${attempt}); updating Homebrew"
+            brew update || true
+            sleep 5
+          done
+          if [[ "${installed}" -ne 1 ]]; then
+            echo "Falling back to the XcodeGen GitHub release"
+            TAG=$(curl -fsSL https://api.github.com/repos/yonaskolb/XcodeGen/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')
+            TMP=$(mktemp -d)
+            curl -fsSL -o "${TMP}/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/${TAG}/xcodegen.zip"
+            unzip -q "${TMP}/xcodegen.zip" -d "${TMP}"
+            BIN=$(find "${TMP}" -type f -name xcodegen | head -n 1)
+            if [[ -z "${BIN}" ]]; then
+              echo "xcodegen binary not found in the release archive"
+              exit 1
+            fi
+            sudo mkdir -p /usr/local/bin
+            sudo cp "${BIN}" /usr/local/bin/xcodegen
+            sudo chmod +x /usr/local/bin/xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Write App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "Missing secret: ${name}"
+              missing=1
+            fi
+          done
+          if [[ "${missing}" -ne 0 ]]; then
+            exit 1
+          fi
+          if [[ ! "${APPLE_TEAM_ID}" =~ ^[A-Za-z0-9]{10}$ ]]; then
+            echo "APPLE_TEAM_ID must be a 10-character Apple Team ID"
+            exit 1
+          fi
+
+          KEY_DIR="${RUNNER_TEMP}/private_keys"
+          mkdir -p "${KEY_DIR}" "${HOME}/private_keys"
+          KEY_PATH="${KEY_DIR}/AuthKey_${ASC_KEY_ID}.p8"
+          # PEM files need a trailing newline. Do not print the key.
+          printf '%s\n' "${ASC_KEY_P8}" > "${KEY_PATH}"
+          chmod 600 "${KEY_PATH}"
+          cp "${KEY_PATH}" "${HOME}/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "${HOME}/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          if ! grep -q "BEGIN PRIVATE KEY" "${KEY_PATH}" && ! grep -q "BEGIN EC PRIVATE KEY" "${KEY_PATH}"; then
+            echo "ASC_KEY_P8 does not look like a PEM private key"
+            exit 1
+          fi
+          echo "API key file written ($(wc -c < "${KEY_PATH}" | tr -d ' ') bytes)"
+          echo "KEY_PATH=${KEY_PATH}" >> "${GITHUB_ENV}"
+
+      - name: Archive Release
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project WireGuide.xcodeproj \
+            -scheme WireGuide \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "${RUNNER_TEMP}/WireGuide.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "${KEY_PATH}" \
+            -authenticationKeyID "${ASC_KEY_ID}" \
+            -authenticationKeyIssuerID "${ASC_ISSUER_ID}" \
+            DEVELOPMENT_TEAM="${APPLE_TEAM_ID}" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            MARKETING_VERSION=1.0
+
+      - name: Export and upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          PLIST="${RUNNER_TEMP}/ExportOptions.plist"
+          rm -f "${PLIST}"
+          /usr/libexec/PlistBuddy -c "Add :method string app-store-connect" "${PLIST}"
+          /usr/libexec/PlistBuddy -c "Add :destination string upload" "${PLIST}"
+          /usr/libexec/PlistBuddy -c "Add :signingStyle string automatic" "${PLIST}"
+          /usr/libexec/PlistBuddy -c "Add :uploadSymbols bool true" "${PLIST}"
+          /usr/libexec/PlistBuddy -c "Add :manageAppVersionAndBuildNumber bool false" "${PLIST}"
+          /usr/libexec/PlistBuddy -c "Add :teamID string ${APPLE_TEAM_ID}" "${PLIST}"
+
+          xcodebuild -exportArchive \
+            -archivePath "${RUNNER_TEMP}/WireGuide.xcarchive" \
+            -exportPath "${RUNNER_TEMP}/export" \
+            -exportOptionsPlist "${PLIST}" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "${KEY_PATH}" \
+            -authenticationKeyID "${ASC_KEY_ID}" \
+            -authenticationKeyIssuerID "${ASC_ISSUER_ID}"
+
+          echo "Upload finished"
+
+      - name: Remove API key
+        if: always()
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KEY_PATH:-}" ]]; then
+            rm -f "${KEY_PATH}"
+          fi
+          if [[ -n "${ASC_KEY_ID}" ]]; then
+            rm -f "${HOME}/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          fi
