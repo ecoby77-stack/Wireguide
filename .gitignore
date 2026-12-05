@@ -16,6 +16,7 @@ xcuserdata/
 *.moved-aside
 *.hmap
 *.ipa
+*.xcarchive
 *.dSYM.zip
 *.dSYM
 

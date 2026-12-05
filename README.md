@@ -29,6 +29,21 @@ xcodebuild -project WireGuide.xcodeproj -scheme WireGuide \
 
 `.github/workflows/simulator.yml` runs on `macos-latest` for pull requests, pushes to `main`/`master`, and `workflow_dispatch`. It generates the Xcode project with XcodeGen, builds for an available iOS 17+ iPhone simulator, launches the app, and uploads `screenshot.png` as the `simulator-screenshot` artifact.
 
+## Shipping to TestFlight
+
+`.github/workflows/testflight.yml` archives a Release build and uploads it to TestFlight. It runs on `macos-latest` when you start it from the Actions tab, and when a `v*` tag is pushed. Marketing version is 1.0. The build number is the GitHub Actions run number. No Mac is required.
+
+Add these repository secrets under **Settings → Secrets and variables → Actions**:
+
+- `ASC_KEY_ID` — App Store Connect API key ID
+- `ASC_ISSUER_ID` — App Store Connect issuer ID
+- `ASC_KEY_P8` — the full contents of the API key `.p8` file
+- `APPLE_TEAM_ID` — the 10-character Apple Developer Team ID
+
+The API key needs permission to manage certificates, provisioning profiles, and uploads (Admin or App Manager).
+
+To run it: open the **Actions** tab, select **TestFlight**, choose **Run workflow**, pick this branch, and start the run. A tag such as `v1.0.0` starts the same workflow.
+
 ## Disclaimer
 
 For reference only. Verify with the 2025 CEC and your local building department.
