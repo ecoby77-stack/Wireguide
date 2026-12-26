@@ -102,12 +102,74 @@ jobs:
           cp "${KEY_PATH}" "${HOME}/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           cp "${KEY_PATH}" "${ASC_DIR}/AuthKey_${ASC_KEY_ID}.p8"
           chmod 600 "${HOME}/private_keys/AuthKey_${ASC_KEY_ID}.p8" "${ASC_DIR}/AuthKey_${ASC_KEY_ID}.p8"
+          # Secrets pasted as one line sometimes contain the two characters \n.
+          if grep -q '\\n' "${KEY_PATH}"; then
+            python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.write_text(p.read_text().replace("\\n","\n"))' "${KEY_PATH}"
+          fi
           if ! grep -q "BEGIN PRIVATE KEY" "${KEY_PATH}" && ! grep -q "BEGIN EC PRIVATE KEY" "${KEY_PATH}"; then
             echo "ASC_KEY_P8 does not look like a PEM private key"
             exit 1
           fi
+          if ! openssl pkey -in "${KEY_PATH}" -noout >/dev/null 2>&1; then
+            echo "ASC_KEY_P8 could not be parsed as a private key"
+            exit 1
+          fi
           echo "API key file written ($(wc -c < "${KEY_PATH}" | tr -d ' ') bytes)"
           echo "KEY_PATH=${KEY_PATH}" >> "${GITHUB_ENV}"
+
+      - name: Check App Store Connect credentials
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          echo "ASC_KEY_ID length: ${#ASC_KEY_ID}"
+          echo "ASC_ISSUER_ID length: ${#ASC_ISSUER_ID}"
+          echo "APPLE_TEAM_ID length: ${#APPLE_TEAM_ID}"
+          python3 - << 'PY'
+          import base64, json, os, subprocess, time, urllib.error, urllib.request
+
+          def b64url(data: bytes) -> str:
+              return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+          def der_to_jose(der: bytes) -> bytes:
+              # ECDSA signature DER: 0x30 len 0x02 rlen r 0x02 slen s
+              if der[0] != 0x30:
+                  raise SystemExit("unexpected signature encoding")
+              idx = 2 if der[1] < 0x80 else 3
+              if der[idx] != 0x02:
+                  raise SystemExit("unexpected signature encoding")
+              rlen = der[idx + 1]
+              r = der[idx + 2: idx + 2 + rlen]
+              idx = idx + 2 + rlen
+              if der[idx] != 0x02:
+                  raise SystemExit("unexpected signature encoding")
+              slen = der[idx + 1]
+              s = der[idx + 2: idx + 2 + slen]
+              r = r.lstrip(b"\x00").rjust(32, b"\x00")
+              s = s.lstrip(b"\x00").rjust(32, b"\x00")
+              return r + s
+
+          key_id = os.environ["ASC_KEY_ID"].strip()
+          issuer = os.environ["ASC_ISSUER_ID"].strip()
+          header = b64url(json.dumps({"alg": "ES256", "kid": key_id, "typ": "JWT"}, separators=(",", ":")).encode())
+          now = int(time.time())
+          payload = b64url(json.dumps({"iss": issuer, "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"}, separators=(",", ":")).encode())
+          signing_input = f"{header}.{payload}".encode()
+          der = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", os.environ["KEY_PATH"]], input=signing_input)
+          token = f"{header}.{payload}.{b64url(der_to_jose(der))}"
+          req = urllib.request.Request(
+              "https://api.appstoreconnect.apple.com/v1/apps?limit=1",
+              headers={"Authorization": f"Bearer {token}"},
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  print(f"App Store Connect API status: {resp.status}")
+          except urllib.error.HTTPError as exc:
+              print(f"App Store Connect API status: {exc.code}")
+              raise SystemExit(1)
+          PY
 
       - name: Archive Release
         run: |
