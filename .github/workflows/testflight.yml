@@ -225,6 +225,13 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :manageAppVersionAndBuildNumber bool false" "${PLIST}"
           /usr/libexec/PlistBuddy -c "Add :teamID string ${APPLE_TEAM_ID}" "${PLIST}"
 
+          if [[ ! -r "${KEY_PATH}" ]]; then
+            echo "API key file is missing or unreadable at export time"
+            exit 1
+          fi
+          echo "Export team ID length: $(/usr/libexec/PlistBuddy -c 'Print :teamID' "${PLIST}" | tr -d '\n' | wc -c | tr -d ' ')"
+
+          set +e
           xcodebuild -exportArchive \
             -archivePath "${RUNNER_TEMP}/WireGuide.xcarchive" \
             -exportPath "${RUNNER_TEMP}/export" \
@@ -233,6 +240,19 @@ jobs:
             -authenticationKeyPath "${KEY_PATH}" \
             -authenticationKeyID "${ASC_KEY_ID}" \
             -authenticationKeyIssuerID "${ASC_ISSUER_ID}"
+          export_status=$?
+          set -e
+          if [[ "${export_status}" -ne 0 ]]; then
+            echo "Export failed with status ${export_status}. Redacted distribution log:"
+            LOG_DIR=$(find /var/folders -type d -name "*.xcdistributionlogs" 2>/dev/null | head -n 1)
+            if [[ -n "${LOG_DIR}" ]]; then
+              # Print error lines only, with credential values removed.
+              grep -R -i -E "error|account|auth|profile|certificate|team|permission|key" "${LOG_DIR}" \
+                | sed -e "s/${APPLE_TEAM_ID}/***/g" -e "s/${ASC_KEY_ID}/***/g" -e "s/${ASC_ISSUER_ID}/***/g" \
+                | head -n 80 || true
+            fi
+            exit "${export_status}"
+          fi
 
           IPA=$(find "${RUNNER_TEMP}/export" -name "*.ipa" -type f | head -n 1)
           if [[ -z "${IPA}" ]]; then
