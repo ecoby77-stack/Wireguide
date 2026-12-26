@@ -244,7 +244,7 @@ jobs:
           set -e
           if [[ "${export_status}" -ne 0 ]]; then
             echo "Export failed with status ${export_status}. Redacted distribution log:"
-            LOG_DIR=$(find /var/folders -type d -name "*.xcdistributionlogs" 2>/dev/null | head -n 1)
+            LOG_DIR=$(find /var/folders -type d -name "*.xcdistributionlogs" -print -quit 2>/dev/null || true)
             if [[ -n "${LOG_DIR}" ]]; then
               # Print error lines only, with credential values removed.
               grep -R -i -E "error|account|auth|profile|certificate|team|permission|key" "${LOG_DIR}" \
