@@ -31,7 +31,7 @@ xcodebuild -project WireGuide.xcodeproj -scheme WireGuide \
 
 ## Shipping to TestFlight
 
-`.github/workflows/testflight.yml` archives a Release build and uploads it to TestFlight. It runs on `macos-latest` when you start it from the Actions tab, and when a `v*` tag is pushed. Marketing version is 1.0. The build number is the GitHub Actions run number. No Mac is required.
+`.github/workflows/testflight.yml` archives an unsigned Release build, signs the App Store IPA with the App Store Connect API key, and uploads it to TestFlight. It runs on `macos-latest` when you start it from the Actions tab, and when a `v*` tag is pushed. Marketing version is 1.0. The build number is the GitHub Actions run number. No Mac is required.
 
 Add these repository secrets under **Settings → Secrets and variables → Actions**:
 

@@ -93,13 +93,15 @@ jobs:
           fi
 
           KEY_DIR="${RUNNER_TEMP}/private_keys"
-          mkdir -p "${KEY_DIR}" "${HOME}/private_keys"
+          ASC_DIR="${HOME}/.appstoreconnect/private_keys"
+          mkdir -p "${KEY_DIR}" "${HOME}/private_keys" "${ASC_DIR}"
           KEY_PATH="${KEY_DIR}/AuthKey_${ASC_KEY_ID}.p8"
           # PEM files need a trailing newline. Do not print the key.
           printf '%s\n' "${ASC_KEY_P8}" > "${KEY_PATH}"
           chmod 600 "${KEY_PATH}"
           cp "${KEY_PATH}" "${HOME}/private_keys/AuthKey_${ASC_KEY_ID}.p8"
-          chmod 600 "${HOME}/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          cp "${KEY_PATH}" "${ASC_DIR}/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "${HOME}/private_keys/AuthKey_${ASC_KEY_ID}.p8" "${ASC_DIR}/AuthKey_${ASC_KEY_ID}.p8"
           if ! grep -q "BEGIN PRIVATE KEY" "${KEY_PATH}" && ! grep -q "BEGIN EC PRIVATE KEY" "${KEY_PATH}"; then
             echo "ASC_KEY_P8 does not look like a PEM private key"
             exit 1
@@ -108,28 +110,24 @@ jobs:
           echo "KEY_PATH=${KEY_PATH}" >> "${GITHUB_ENV}"
 
       - name: Archive Release
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
+          # A signed archive needs an Apple Development profile, which Apple
+          # will not issue until the team has a registered device. Archive
+          # unsigned; export signs with the distribution certificate.
           xcodebuild archive \
             -project WireGuide.xcodeproj \
             -scheme WireGuide \
             -configuration Release \
             -destination "generic/platform=iOS" \
             -archivePath "${RUNNER_TEMP}/WireGuide.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "${KEY_PATH}" \
-            -authenticationKeyID "${ASC_KEY_ID}" \
-            -authenticationKeyIssuerID "${ASC_ISSUER_ID}" \
-            DEVELOPMENT_TEAM="${APPLE_TEAM_ID}" \
-            CODE_SIGN_STYLE=Automatic \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             MARKETING_VERSION=1.0
 
-      - name: Export and upload to TestFlight
+      - name: Export signed IPA
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -139,7 +137,7 @@ jobs:
           PLIST="${RUNNER_TEMP}/ExportOptions.plist"
           rm -f "${PLIST}"
           /usr/libexec/PlistBuddy -c "Add :method string app-store-connect" "${PLIST}"
-          /usr/libexec/PlistBuddy -c "Add :destination string upload" "${PLIST}"
+          /usr/libexec/PlistBuddy -c "Add :destination string export" "${PLIST}"
           /usr/libexec/PlistBuddy -c "Add :signingStyle string automatic" "${PLIST}"
           /usr/libexec/PlistBuddy -c "Add :uploadSymbols bool true" "${PLIST}"
           /usr/libexec/PlistBuddy -c "Add :manageAppVersionAndBuildNumber bool false" "${PLIST}"
@@ -154,6 +152,31 @@ jobs:
             -authenticationKeyID "${ASC_KEY_ID}" \
             -authenticationKeyIssuerID "${ASC_ISSUER_ID}"
 
+          IPA=$(find "${RUNNER_TEMP}/export" -name "*.ipa" -type f | head -n 1)
+          if [[ -z "${IPA}" ]]; then
+            echo "Export did not produce an IPA"
+            find "${RUNNER_TEMP}/export" -maxdepth 2 -type f || true
+            exit 1
+          fi
+          echo "IPA_PATH=${IPA}" >> "${GITHUB_ENV}"
+          echo "Exported $(basename "${IPA}")"
+
+      - name: Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          # altool looks for AuthKey_<id>.p8 under ~/.appstoreconnect/private_keys.
+          export API_PRIVATE_KEYS_DIR="${HOME}/.appstoreconnect/private_keys"
+          HELP=$(xcrun altool --help 2>&1 || true)
+          if grep -q -- "--api-key" <<< "${HELP}"; then
+            xcrun altool --upload-app --type ios --file "${IPA_PATH}" \
+              --api-key "${ASC_KEY_ID}" --api-issuer "${ASC_ISSUER_ID}"
+          else
+            xcrun altool --upload-app --type ios --file "${IPA_PATH}" \
+              --apiKey "${ASC_KEY_ID}" --apiIssuer "${ASC_ISSUER_ID}"
+          fi
           echo "Upload finished"
 
       - name: Remove API key
@@ -167,4 +190,5 @@ jobs:
           fi
           if [[ -n "${ASC_KEY_ID}" ]]; then
             rm -f "${HOME}/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+            rm -f "${HOME}/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           fi
