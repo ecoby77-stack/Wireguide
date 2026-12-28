@@ -34,7 +34,23 @@ schemes:
     build:
       targets:
         WireGuide: all
+        WireGuideTests: [test]
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - WireGuideTests
     archive:
       config: Release
+  WireGuideTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: WireGuideTests
+    dependencies:
+      - target: WireGuide
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.wireguide.app.tests

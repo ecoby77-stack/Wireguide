@@ -74,6 +74,17 @@ jobs:
         id: sim
         run: python3 .github/scripts/select_simulator.py
 
+      - name: Run conduit fill tests
+        run: |
+          set -euo pipefail
+          xcodebuild test \
+            -project WireGuide.xcodeproj \
+            -scheme WireGuide \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.device_id }}" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+
       - name: Build for simulator
         run: |
           set -euo pipefail
@@ -169,6 +180,8 @@ jobs:
 
           capture_screenshot screenshot.png
           capture_screenshot screenshot-quick-match.png --show-quick-match
+          capture_screenshot screenshot-conduit-fill.png --show-conduit-fill
+          capture_screenshot screenshot-screen-switch.png
 
       - name: Upload screenshot artifact
         if: always()
@@ -178,4 +191,6 @@ jobs:
           path: |
             screenshot.png
             screenshot-quick-match.png
+            screenshot-conduit-fill.png
+            screenshot-screen-switch.png
           if-no-files-found: error

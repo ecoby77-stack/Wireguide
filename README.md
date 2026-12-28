@@ -1,11 +1,14 @@
 # WireGuide
 
-California electrician reference. Single-screen SwiftUI app for wire size and ampacity (iOS 17+, dark mode).
+California electrician reference. SwiftUI app for wire size, ampacity, and EMT conduit fill (iOS 17+, dark mode).
 
 ## Contents
 
 - `WireGuide/WireData.swift` — hardcoded copper THHN ampacity (NEC 2023 Table 310.16) and quick-match list
+- `WireGuide/ConduitFillData.swift` — EMT fill tables and the Chapter 9 calculation
 - `WireGuide/ContentView.swift` — ampacity table, quick match, and disclaimer
+- `WireGuide/ConduitFillView.swift` — mixed-wire EMT fill calculator
+- `WireGuideTests/ConduitFillTests.swift` — fill-limit, Note 7, and mixed-fill tests
 - `WireGuide/WireGuideApp.swift` — app entry, forced dark mode
 - `project.yml` — XcodeGen project (bundle id `com.wireguide.app`)
 
