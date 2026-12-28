@@ -1,6 +1,6 @@
 # WireGuide
 
-California electrician reference. SwiftUI app for wire size, ampacity, and EMT conduit fill (iOS 17+, dark mode).
+California electrician reference. SwiftUI app for wire size, ampacity, EMT conduit fill, and amp lookup (iOS 17+, dark mode).
 
 ## Contents
 
@@ -8,7 +8,10 @@ California electrician reference. SwiftUI app for wire size, ampacity, and EMT c
 - `WireGuide/ConduitFillData.swift` — EMT fill tables and the Chapter 9 calculation
 - `WireGuide/ContentView.swift` — ampacity table, quick match, and disclaimer
 - `WireGuide/ConduitFillView.swift` — mixed-wire EMT fill calculator
+- `WireGuide/AmpLookupData.swift` — amp-to-wire, EGC, dwelling, and fill lookup
+- `WireGuide/AmpLookupView.swift` — single-lookup amp calculator
 - `WireGuideTests/ConduitFillTests.swift` — fill-limit, Note 7, and mixed-fill tests
+- `WireGuideTests/AmpLookupTests.swift` — 240.4(D), 310.16, 310.12, 250.122, and fill tests
 - `WireGuide/WireGuideApp.swift` — app entry, forced dark mode
 - `project.yml` — XcodeGen project (bundle id `com.wireguide.app`)
 
@@ -30,7 +33,7 @@ xcodebuild -project WireGuide.xcodeproj -scheme WireGuide \
 
 ## CI
 
-`.github/workflows/simulator.yml` runs on `macos-latest` for pull requests, pushes to `main`/`master`, and `workflow_dispatch`. It generates the Xcode project with XcodeGen, builds for an available iOS 17+ iPhone simulator, launches the app, and uploads `screenshot.png` as the `simulator-screenshot` artifact.
+`.github/workflows/simulator.yml` runs on `macos-latest` for pull requests, pushes to `main`/`master`, and `workflow_dispatch`. It generates the Xcode project with XcodeGen, runs the unit tests, builds for an available iOS 17+ iPhone simulator, launches the app, and uploads the simulator screenshots as the `simulator-screenshot` artifact.
 
 ## Shipping to TestFlight
 
