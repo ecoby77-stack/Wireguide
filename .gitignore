@@ -47,6 +47,8 @@ Icon?
 # Simulator / CI artifacts
 screenshot.png
 screenshot-quick-match.png
+screenshot-conduit-fill.png
+screenshot-screen-switch.png
 *.xcresult
 
 # Python
