@@ -6,8 +6,16 @@ import Foundation
 /// Table 250.122. EMT fill reuses the Chapter 9 engine.
 enum AmpLookupData {
     static let standardBreakers: [Int] = [15, 20, 30, 40, 50, 60, 100, 125, 150, 200]
+    static let standardWattages: [Int] = [1500, 4500, 4800, 7200, 9600, 12000]
+    static let voltages: [Int] = [120, 208, 240, 277, 480]
     static let defaultAmps: Double = 50
+    static let defaultWatts: Double = 4500
+    static let defaultVolts: Int = 240
     static let maximumTableAmps: Double = 230
+    static let continuousMultiplier: Double = 1.25
+
+    static let continuousNote =
+        "Result uses load current. Continuous loads of 3 hours or more, such as EV chargers and water heaters, are sized at 125% per NEC 210.19(A) and 210.20(A)."
 
     static let dwellingNote =
         "Dwelling service or main feeder only — NEC 310.12 (83% rule). Not for subpanel feeders."
@@ -29,6 +37,13 @@ enum AmpLookupData {
             case .twoWireGround: return 2
             case .threeWireGround, .threePhaseThreeWireGround: return 3
             case .threePhaseFourWireGround: return 4
+            }
+        }
+
+        var isThreePhase: Bool {
+            switch self {
+            case .twoWireGround, .threeWireGround: return false
+            case .threePhaseThreeWireGround, .threePhaseFourWireGround: return true
             }
         }
     }
@@ -113,15 +128,54 @@ enum AmpLookupData {
         WireData.copperTHHN.first { Double(usableAmpacity75C($0)) + 1e-9 >= amps }
     }
 
-    static func lookup(amps: Double, config: WiringConfig, dwellingService: Bool) -> Outcome {
-        guard amps > 0 else { return .needsPositiveAmps }
-        if amps > maximumTableAmps {
+    /// Three-phase 120 V is not a normal system. 480 V is treated as three-phase.
+    static func voltageHint(volts: Int, config: WiringConfig) -> String? {
+        if config.isThreePhase && volts == 120 {
+            return "120 V is not a normal three-phase system. Pick 208, 240, 277, or 480 V."
+        }
+        if !config.isThreePhase && volts == 480 {
+            return "480 V is normally a three-phase system. Switch to a 3Ø wiring config, or pick 120, 208, 240, or 277 V."
+        }
+        return nil
+    }
+
+    /// Single-phase I = W / V. Three-phase I = W / (V × √3).
+    static func loadAmps(watts: Double, volts: Int, config: WiringConfig) -> Double? {
+        guard watts > 0, volts > 0, voltageHint(volts: volts, config: config) == nil else { return nil }
+        if config.isThreePhase {
+            return watts / (Double(volts) * 3.0.squareRoot())
+        }
+        return watts / Double(volts)
+    }
+
+    static func sizingAmps(loadAmps: Double, continuousLoad: Bool) -> Double {
+        continuousLoad ? loadAmps * continuousMultiplier : loadAmps
+    }
+
+    static func conversionSummary(watts: Double, volts: Int, config: WiringConfig, loadAmps: Double) -> String {
+        let wattsText = formatNumber(watts, fractionDigits: watts.rounded() == watts ? 0 : 1)
+        let ampsText = String(format: "%.1f", loadAmps)
+        if config.isThreePhase {
+            return "\(wattsText) W ÷ (\(volts) V × √3) = \(ampsText) A"
+        }
+        return "\(wattsText) W ÷ \(volts) V = \(ampsText) A"
+    }
+
+    static func lookup(
+        amps: Double,
+        config: WiringConfig,
+        dwellingService: Bool,
+        continuousLoad: Bool = false
+    ) -> Outcome {
+        let sizing = sizingAmps(loadAmps: amps, continuousLoad: continuousLoad)
+        guard sizing > 0 else { return .needsPositiveAmps }
+        if sizing > maximumTableAmps {
             return .exceedsTable
         }
 
-        let applyDwelling = dwellingService && showsDwellingToggle(forAmps: amps)
-        let wire = applyDwelling ? dwellingWire(forAmps: amps) : standardWire(forAmps: amps)
-        guard let wire, let ground = equipmentGround(forAmps: amps) else {
+        let applyDwelling = dwellingService && showsDwellingToggle(forAmps: sizing)
+        let wire = applyDwelling ? dwellingWire(forAmps: sizing) : standardWire(forAmps: sizing)
+        guard let wire, let ground = equipmentGround(forAmps: sizing) else {
             return .exceedsTable
         }
 
@@ -137,7 +191,7 @@ enum AmpLookupData {
             let next = nextConduit(after: smallest.id).flatMap { ConduitFillData.evaluate(rows: rows, conduit: $0) }
             return .sized(
                 LookupResult(
-                    amps: amps,
+                    amps: sizing,
                     config: config,
                     dwellingService: applyDwelling,
                     wire: wire,
@@ -150,7 +204,7 @@ enum AmpLookupData {
 
         return .sized(
             LookupResult(
-                amps: amps,
+                amps: sizing,
                 config: config,
                 dwellingService: applyDwelling,
                 wire: wire,
@@ -179,5 +233,14 @@ enum AmpLookupData {
         let next = index + 1
         guard next < ConduitFillData.emtSizes.count else { return nil }
         return ConduitFillData.emtSizes[next]
+    }
+
+    private static func formatNumber(_ value: Double, fractionDigits: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = fractionDigits
+        formatter.minimumFractionDigits = 0
+        return formatter.string(from: NSNumber(value: value)) ?? String(value)
     }
 }

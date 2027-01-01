@@ -75,6 +75,60 @@ final class AmpLookupTests: XCTestCase {
         XCTAssertEqual(lookup(50, config: .threePhaseFourWireGround)?.fill?.smallest.conductorCount, 5)
     }
 
+    func testSinglePhaseWattsConvertByDividingByVoltage() {
+        let amps = AmpLookupData.loadAmps(watts: 4800, volts: 240, config: .threeWireGround)
+        XCTAssertEqual(amps ?? 0, 20, accuracy: 0.0001)
+        XCTAssertEqual(
+            AmpLookupData.conversionSummary(watts: 4800, volts: 240, config: .twoWireGround, loadAmps: 20),
+            "4,800 W ÷ 240 V = 20.0 A"
+        )
+
+        let waterHeater = AmpLookupData.loadAmps(watts: 4500, volts: 240, config: .twoWireGround)
+        XCTAssertEqual(waterHeater ?? 0, 18.75, accuracy: 0.0001)
+    }
+
+    func testThreePhaseWattsDivideByVoltageTimesRootThree() {
+        let amps = AmpLookupData.loadAmps(watts: 4800, volts: 208, config: .threePhaseFourWireGround)
+        let expected = 4800 / (208 * 3.0.squareRoot())
+        XCTAssertEqual(amps ?? 0, expected, accuracy: 0.0001)
+        XCTAssertEqual(
+            AmpLookupData.conversionSummary(watts: 4800, volts: 208, config: .threePhaseThreeWireGround, loadAmps: expected),
+            "4,800 W ÷ (208 V × √3) = 13.3 A"
+        )
+    }
+
+    func testContinuousLoadMultipliesSizingCurrentByOnePointTwoFive() {
+        XCTAssertEqual(AmpLookupData.sizingAmps(loadAmps: 20, continuousLoad: false), 20)
+        XCTAssertEqual(AmpLookupData.sizingAmps(loadAmps: 20, continuousLoad: true), 25, accuracy: 0.0001)
+
+        // 20 A sizes to 12 AWG. At 125% the 25 A load needs 10 AWG.
+        XCTAssertEqual(sizedWire(20), "12")
+        if case .sized(let result) = AmpLookupData.lookup(
+            amps: 20,
+            config: .threeWireGround,
+            dwellingService: false,
+            continuousLoad: true
+        ) {
+            XCTAssertEqual(result.wire.id, "10")
+            XCTAssertEqual(result.amps, 25, accuracy: 0.0001)
+            XCTAssertEqual(result.ground.id, "10")
+        } else {
+            XCTFail("Continuous 20 A load should size")
+        }
+    }
+
+    func testInvalidVoltageAndPhaseShowsAHint() {
+        XCTAssertEqual(
+            AmpLookupData.voltageHint(volts: 120, config: .threePhaseThreeWireGround),
+            "120 V is not a normal three-phase system. Pick 208, 240, 277, or 480 V."
+        )
+        XCTAssertNil(AmpLookupData.loadAmps(watts: 4800, volts: 120, config: .threePhaseFourWireGround))
+        XCTAssertNotNil(AmpLookupData.voltageHint(volts: 480, config: .twoWireGround))
+        XCTAssertNil(AmpLookupData.voltageHint(volts: 240, config: .threeWireGround))
+        XCTAssertNil(AmpLookupData.voltageHint(volts: 208, config: .threePhaseThreeWireGround))
+        XCTAssertNotNil(AmpLookupData.loadAmps(watts: 4500, volts: 240, config: .twoWireGround))
+    }
+
     func testOutOfRangeInputs() {
         XCTAssertEqual(AmpLookupData.lookup(amps: 0, config: .threeWireGround, dwellingService: false), .needsPositiveAmps)
         XCTAssertEqual(AmpLookupData.lookup(amps: -10, config: .threeWireGround, dwellingService: false), .needsPositiveAmps)

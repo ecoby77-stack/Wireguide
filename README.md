@@ -8,8 +8,8 @@ California electrician reference. SwiftUI app for wire size, ampacity, EMT condu
 - `WireGuide/ConduitFillData.swift` — EMT fill tables and the Chapter 9 calculation
 - `WireGuide/ContentView.swift` — ampacity table, quick match, and disclaimer
 - `WireGuide/ConduitFillView.swift` — mixed-wire EMT fill calculator
-- `WireGuide/AmpLookupData.swift` — amp-to-wire, EGC, dwelling, and fill lookup
-- `WireGuide/AmpLookupView.swift` — single-lookup amp calculator
+- `WireGuide/AmpLookupData.swift` — amp-to-wire, watts conversion, EGC, dwelling, and fill lookup
+- `WireGuide/AmpLookupView.swift` — single-lookup amp and watt calculator
 - `WireGuideTests/ConduitFillTests.swift` — fill-limit, Note 7, and mixed-fill tests
 - `WireGuideTests/AmpLookupTests.swift` — 240.4(D), 310.16, 310.12, 250.122, and fill tests
 - `WireGuide/WireGuideApp.swift` — app entry, forced dark mode

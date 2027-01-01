@@ -12,7 +12,9 @@ struct RootView: View {
 
     @State private var screen: Screen = {
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("--show-amp-lookup") { return .ampLookup }
+        if arguments.contains("--show-amp-lookup") || arguments.contains("--show-amp-lookup-watts") {
+            return .ampLookup
+        }
         if arguments.contains("--show-conduit-fill") { return .conduitFill }
         return .ampacity
     }()
