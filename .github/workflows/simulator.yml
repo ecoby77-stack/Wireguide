@@ -74,7 +74,7 @@ jobs:
         id: sim
         run: python3 .github/scripts/select_simulator.py
 
-      - name: Run conduit fill tests
+      - name: Run unit tests
         run: |
           set -euo pipefail
           xcodebuild test \
@@ -181,6 +181,8 @@ jobs:
           capture_screenshot screenshot.png
           capture_screenshot screenshot-quick-match.png --show-quick-match
           capture_screenshot screenshot-conduit-fill.png --show-conduit-fill
+          capture_screenshot screenshot-amp-lookup.png --show-amp-lookup
+          capture_screenshot screenshot-amp-lookup-watts.png --show-amp-lookup-watts
           capture_screenshot screenshot-screen-switch.png
 
       - name: Upload screenshot artifact
@@ -192,5 +194,7 @@ jobs:
             screenshot.png
             screenshot-quick-match.png
             screenshot-conduit-fill.png
+            screenshot-amp-lookup.png
+            screenshot-amp-lookup-watts.png
             screenshot-screen-switch.png
           if-no-files-found: error
